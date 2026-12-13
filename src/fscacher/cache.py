@@ -84,7 +84,9 @@ class PersistentCache:
             return f
         return self._memory.cache(f, ignore=exclude_kwargs)
 
-    def memoize_path(self, f=None, *, exclude_kwargs=None, custom_fingerprint=None):
+    def memoize_path(
+        self, f=None, *, exclude_kwargs=None, custom_fingerprint=None, memoize_dirs=True
+    ):
         """
         Memoize a function whose first argument is a path, keyed on a
         fingerprint of the file or directory at that path
@@ -101,6 +103,12 @@ class PersistentCache:
          `None` to fall back to ``stat()``.  For a directory, it may return a
          fingerprint of the whole tree, or `None` to fingerprint it by
          ``stat()``-ing each file as usual.
+        memoize_dirs: bool, optional
+         If false, calls on a directory (which ``custom_fingerprint`` does not
+         fingerprint) are not memoized but passed through, sparing
+         ``stat()``-ing each file under it, which for a directory of many files
+         (e.g. a Zarr store) can take longer than the call itself.  Default:
+         true.
 
         Only the first argument is fingerprinted, with or without
         ``custom_fingerprint``: changes to other files the function reads
@@ -113,6 +121,7 @@ class PersistentCache:
                 self.memoize_path,
                 exclude_kwargs=exclude_kwargs,
                 custom_fingerprint=custom_fingerprint,
+                memoize_dirs=memoize_dirs,
             )
         if self._ignore_cache:
             return f
@@ -155,7 +164,9 @@ class PersistentCache:
             bound = sig.bind(*args, **kwargs)
             bound.apply_defaults()
             path_orig = bound.arguments[path_arg]
-            fprint = self._get_fingerprint(path_orig, custom_fingerprint)
+            fprint = self._get_fingerprint(
+                path_orig, custom_fingerprint, dirs=memoize_dirs
+            )
             if fprint is None:
                 lgr.debug(
                     "Calling %s directly since no fingerprint for %r", f, path_orig
@@ -183,10 +194,10 @@ class PersistentCache:
         # and we memoize actually that function
         return fingerprinter
 
-    def _get_fingerprint(self, value, custom_fingerprint=None):
+    def _get_fingerprint(self, value, custom_fingerprint=None, dirs=True):
         """
         Fingerprint of ``value``: the custom one if any, else one of the file
-        or directory at its dereferenced path, or `None`
+        or (if ``dirs``) directory at its dereferenced path, or `None`
         """
         if custom_fingerprint is not None:
             custom = custom_fingerprint(value)
@@ -201,6 +212,9 @@ class PersistentCache:
         if path != value:
             lgr.log(5, "Dereferenced %r into %r", value, path)
         if op.isdir(path):
+            if not dirs:
+                lgr.debug("Not fingerprinting directory %r", value)
+                return None
             fprint = self._get_dir_fingerprint(path)
         else:
             fprint = self._get_file_fingerprint(path)
