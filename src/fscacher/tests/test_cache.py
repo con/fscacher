@@ -649,3 +649,41 @@ def test_memoize_path_custom_fingerprint_ignored(monkeypatch, tmp_path):
     assert memoread(Blob("content", "A")) == "content"
     assert memoread(Blob("content", "A")) == "content"
     assert len(calls) == 2
+
+
+def test_memoize_path_no_dirs(cache, mocker, tmp_path):
+    calls = []
+
+    def memoread(path):
+        calls.append(path)
+        return sorted(os.listdir(path)) if op.isdir(path) else Path(path).read_text()
+
+    dirpath = tmp_path / "dir"
+    dirpath.mkdir()
+    (dirpath / "a").write_text("a")
+    filepath = tmp_path / "file"
+    filepath.write_text("content")
+    time.sleep(cache._min_dtime * 1.1)
+    dir_fingerprint = mocker.spy(PersistentCache, "_get_dir_fingerprint")
+
+    memoized = cache.memoize_path(memoread, memoize_dirs=False)
+    # Calls on a directory are passed through, without fingerprinting it
+    assert memoized(dirpath) == ["a"]
+    assert memoized(dirpath) == ["a"]
+    assert len(calls) == 2
+    dir_fingerprint.assert_not_called()
+    # Calls on a file are still memoized
+    assert memoized(filepath) == "content"
+    assert memoized(filepath) == "content"
+    assert len(calls) == 3
+
+    # Calls on a directory that a custom fingerprint fingerprints are memoized
+    memoized = cache.memoize_path(
+        memoread,
+        memoize_dirs=False,
+        custom_fingerprint=lambda p: "tree" if op.isdir(p) else None,
+    )
+    assert memoized(dirpath) == ["a"]
+    assert memoized(dirpath) == ["a"]
+    assert len(calls) == 4
+    dir_fingerprint.assert_not_called()

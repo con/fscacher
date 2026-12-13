@@ -61,6 +61,11 @@ files by their keys, so results survive their content being dropped:
     def foo(path, ...):
         ...
 
+``memoize_path(memoize_dirs=False)`` does not memoize calls on directories
+(unless a ``custom_fingerprint`` fingerprints them) but passes them through, as
+fingerprinting a directory ``stat()``-s every file under it, which for one of
+many files (e.g. a Zarr store) can take longer than the function itself.
+
 Caches are stored on-disk and thus persist between Python runs.  To clear a
 given ``PersistentCache`` and erase its data store, call the ``clear()``
 method.
